@@ -1,6 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import CoverPicker from "@/components/covers/CoverPicker";
+import { supabase } from "@/lib/supabase";
+import type { ProjectCover } from "@/lib/types";
 
 import CollectionSwitcher from "@/components/planner/CollectionSwitcher";
 import ShoppingItemModal from "@/components/food_shopping/ShoppingItemModal";
@@ -9,9 +13,27 @@ import ConfirmDialog from "@/components/prompts/ConfirmDialog";
 import {
   ShoppingCategory,
   ShoppingIntent,
-  ShoppingItem,
-  ShoppingList,
+  ShoppingItem as BaseShoppingItem,
+  ShoppingList as BaseShoppingList,
 } from "@/lib/types";
+
+type ShoppingItem = BaseShoppingItem & { cover?: ProjectCover };
+type ShoppingList = BaseShoppingList & { cover?: ProjectCover; items: ShoppingItem[] };
+
+function ShoppingCover({ cover }: { cover?: ProjectCover }) {
+  const path = cover?.source === "upload" ? cover.path : null;
+  const [signed, setSigned] = useState<{ path: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!path) return;
+    let cancelled = false;
+    void supabase.storage.from("project-covers").createSignedUrl(path, 3600).then(({ data, error }) => {
+      if (!cancelled) setSigned(error || !data?.signedUrl ? null : { path, url: data.signedUrl });
+    });
+    return () => { cancelled = true; };
+  }, [path]);
+  const url = cover?.source === "unsplash" ? cover.url : path && signed?.path === path ? signed.url : null;
+  return url ? <img src={url} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" /> : null;
+}
 
 type ShoppingViewProps = {
   shoppingLists: ShoppingList[];
@@ -74,6 +96,9 @@ export default function ShoppingView({
   onChangeShoppingLists,
 }: ShoppingViewProps) {
   const [shoppingView, setShoppingView] = useState<"overview" | "items" | "planner" | "archive">("overview");
+  const [coverTarget, setCoverTarget] = useState<{ listId: string; itemId?: string } | null>(null);
+  const coverList = shoppingLists.find(list => list.id === coverTarget?.listId);
+  const currentCover = coverTarget?.itemId ? coverList?.items.find(item => item.id === coverTarget.itemId)?.cover : coverList?.cover;
   const [searchQuery, setSearchQuery] = useState("");
   const [actionItemRef, setActionItemRef] = useState<{listId: string; itemId: string} | null>(null);
   const [actionDate, setActionDate] = useState("");
@@ -100,7 +125,6 @@ export default function ShoppingView({
   const [selectingShopping, setSelectingShopping] = useState(false);
   const [selectedShoppingKeys, setSelectedShoppingKeys] = useState<string[]>([]);
   const [bulkPurchaseDate, setBulkPurchaseDate] = useState("");
-  const [newItemPlannedDate, setNewItemPlannedDate] = useState("");
   const shoppingKey = (listId: string, itemId: string) => `${listId}:${itemId}`;
   const localDate = (offset = 0) => {
     const date = new Date();
@@ -109,17 +133,14 @@ export default function ShoppingView({
   };
 
   const [newItemTitle, setNewItemTitle] = useState("");
+  const [itemLayout, setItemLayout] = useState<"grid" | "list">("grid");
+  const quickAddRef = useRef<HTMLInputElement>(null);
 
-  const [newItemQuantity, setNewItemQuantity] = useState("");
 
-  const [newItemShop, setNewItemShop] = useState("");
 
-  const [newItemCategory, setNewItemCategory] =
-    useState<ShoppingCategory>("food");
 
   const [newItemIntent, setNewItemIntent] = useState<ShoppingIntent>("need");
 
-  const [newItemEstimatedCost, setNewItemEstimatedCost] = useState("");
 
   const [
     shoppingListToDeleteId,
@@ -300,26 +321,15 @@ export default function ShoppingView({
 
     if (!title) return;
 
-    const parsedCost = Number(newItemEstimatedCost);
+    const category = categoryFilter === "all" ? (activeList.items[0]?.category ?? "other") : categoryFilter;
 
     const newItem: ShoppingItem = {
       id: crypto.randomUUID(),
       title,
 
-      quantity: newItemQuantity.trim() || undefined,
-
-      shop: newItemShop.trim() || undefined,
-
-      category: newItemCategory,
-
-      intent: newItemIntent,
-
-      estimatedCost:
-        newItemEstimatedCost && Number.isFinite(parsedCost)
-          ? Math.max(0, parsedCost)
-          : undefined,
-
-      plannedPurchaseDate: newItemPlannedDate || null,
+      category,
+      intent: intentFilter === "all" ? newItemIntent : intentFilter,
+      plannedPurchaseDate: null,
       purchased: false,
 
       order: activeList.items.length + 1,
@@ -333,9 +343,10 @@ export default function ShoppingView({
     });
 
     setNewItemTitle("");
-    setNewItemQuantity("");
-    setNewItemEstimatedCost("");
-    setNewItemPlannedDate("");
+    setSearchQuery("");
+    setShopFilter("all");
+    setStatusFilter("remaining");
+    quickAddRef.current?.focus();
   }
 
   function updateItem(
@@ -454,6 +465,7 @@ export default function ShoppingView({
     setCategoryFilter("all");
     setStatusFilter("remaining");
     setIntentFilter("all");
+    setSearchQuery("");
   }
 
   function applyBulkPurchaseDate(date: string | null) {
@@ -502,6 +514,7 @@ export default function ShoppingView({
             className="h-5 w-5 shrink-0 accent-[var(--sortd-teal-dark)]"
           />
 
+          {item.cover && <button type="button" aria-label={`View photo of ${item.title}`} onClick={() => setSelectedItemRef({listId:item.listId,itemId:item.id})} className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[var(--sortd-muted)] sm:h-16 sm:w-16"><ShoppingCover cover={item.cover}/></button>}
           <div className="min-w-0 flex-1">
             <p
               className={`truncate text-sm font-semibold ${
@@ -579,6 +592,24 @@ export default function ShoppingView({
     );
   }
 
+  function renderGridItem(item: ShoppingItemWithList) {
+    const open = () => setSelectedItemRef({listId: item.listId, itemId: item.id});
+    return <article key={`${item.listId}:${item.id}`} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] shadow-sm">
+      {item.cover && <button type="button" onClick={open} aria-label={`View ${item.title}`} className="relative aspect-[4/3] w-full overflow-hidden bg-[var(--sortd-muted)]"><ShoppingCover cover={item.cover}/></button>}
+      <button type="button" onClick={open} className="flex-1 space-y-1 p-3 text-left">
+        <p className={`break-words text-sm font-semibold ${item.purchased ? "line-through text-slate-400" : ""}`}>{item.title}</p>
+        <p className="text-xs text-[var(--sortd-text-muted)]">{item.intent === "want" ? "Want" : "Need"}{item.quantity ? ` · ${item.quantity}` : ""}{item.shop ? ` · ${item.shop}` : ""}</p>
+        {item.estimatedCost != null && <p className="text-sm font-semibold">{currencyFormatter.format(item.estimatedCost)}</p>}
+        {item.plannedPurchaseDate && <p className="text-xs text-[var(--sortd-text-muted)]">Planned {item.plannedPurchaseDate}</p>}
+        {isAllView && <p className="text-xs text-[var(--sortd-text-muted)]">{item.listName}</p>}
+      </button>
+      <div className="flex items-center justify-between gap-2 border-t border-[var(--sortd-border)] px-3 py-2">
+        <input type="checkbox" checked={item.purchased} aria-label={`Actions for ${item.title}`} onChange={() => { setActionItemRef({listId:item.listId,itemId:item.id}); setActionDate(item.plannedPurchaseDate ?? ""); }} className="h-5 w-5 accent-[var(--sortd-teal-dark)]" />
+        <button type="button" onClick={open} aria-label={`Edit ${item.title}`} className="rounded-lg px-2 py-1 text-sm text-[var(--sortd-text-muted)]">•••</button>
+      </div>
+    </article>;
+  }
+
   return (
     <div className="w-full max-w-5xl min-w-0 rounded-3xl bg-[var(--sortd-surface)] p-4 shadow-sm sm:p-6 md:p-8">
       <datalist id="known-shopping-shops">
@@ -617,20 +648,29 @@ export default function ShoppingView({
               <p className="text-xs text-[var(--sortd-text-muted)]">{stat.label}</p><p className="mt-2 text-2xl font-bold text-[var(--sortd-text)]">{stat.count}</p><p className="mt-1 text-xs text-[var(--sortd-teal-dark)]">View items →</p>
             </button>)}
           </div>
-          <section className="rounded-2xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] p-4 sm:p-5">
+          <section>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-semibold">Your lists</h2>
-              <button type="button" onClick={() => { setActiveShoppingListId("all"); setShoppingView("items"); }} className="text-sm font-medium text-[var(--sortd-teal-dark)]">Manage lists →</button>
+              <div><h2 className="text-lg font-semibold">Your shopping lists</h2><p className="text-xs text-[var(--sortd-text-muted)]">Browse your purchases by collection.</p></div>
+              <button type="button" onClick={() => { setActiveShoppingListId("all"); resetFilters(); setShoppingView("items"); }} className="text-sm font-medium text-[var(--sortd-teal-dark)]">All items →</button>
             </div>
-            {shoppingLists.length ? (
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <select aria-label="Choose shopping list" value={activeShoppingListId} onChange={(event) => setActiveShoppingListId(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--sortd-border)] bg-[var(--sortd-surface)] px-3 text-sm text-[var(--sortd-text)] outline-none focus:border-[var(--sortd-teal-dark)]">
-                  <option value="all">All shopping lists ({shoppingLists.reduce((count, list) => count + list.items.filter(item => !item.purchased).length, 0)} items)</option>
-                  {shoppingLists.map(list => <option key={list.id} value={list.id}>{list.name} ({list.items.filter(item => !item.purchased).length} items)</option>)}
-                </select>
-                <button type="button" onClick={() => { resetFilters(); setShoppingView("items"); }} className="min-h-11 rounded-xl bg-[var(--sortd-navy)] px-4 py-2 text-sm font-medium text-white">Open list →</button>
-              </div>
-            ) : <p className="text-sm text-[var(--sortd-text-muted)]">No lists yet. Open All items to create one.</p>}
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {shoppingLists.map(list => {
+                const remaining = list.items.filter(item => !item.purchased);
+                return <article key={list.id} className="overflow-hidden rounded-2xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] shadow-sm">
+                  <div className="relative h-36 overflow-hidden bg-gradient-to-br from-[#1f0825] via-[#477b73] to-[#cdbfd1]">
+                    <button type="button" aria-label={`Open ${list.name}`} className="absolute inset-0 w-full text-left" onClick={() => { setActiveShoppingListId(list.id); resetFilters(); setShoppingView("items"); }}>
+                      <ShoppingCover cover={list.cover}/>
+                      {!list.cover && <span className="absolute inset-0 flex items-center justify-center text-4xl font-light text-white/70">{list.name.slice(0,1).toUpperCase()}</span>}
+                    </button>
+                    <button type="button" onClick={() => setCoverTarget({listId:list.id})} className="absolute bottom-3 right-3 rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-slate-900">{list.cover ? "Change cover" : "Add cover"}</button>
+                  </div>
+                  <button type="button" onClick={() => { setActiveShoppingListId(list.id); resetFilters(); setShoppingView("items"); }} className="w-full p-4 text-left">
+                    <h3 className="break-words font-semibold">{list.name}</h3><p className="mt-1 text-xs text-[var(--sortd-text-muted)]">{remaining.length} remaining · {currencyFormatter.format(remaining.reduce((sum,item) => sum + (item.estimatedCost ?? 0),0))} estimated</p>
+                  </button>
+                </article>;
+              })}
+              <button type="button" onClick={() => { const name = window.prompt("Name this shopping list"); if (name) createShoppingList(name); }} className="flex min-h-52 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--sortd-border)] text-[var(--sortd-text-muted)] hover:bg-[var(--sortd-card)]"><span className="text-3xl">+</span><span className="text-sm font-medium">New shopping list</span></button>
+            </div>
           </section>
           <section className="rounded-2xl bg-[var(--sortd-surface)] p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">Purchase overview</h2><span className="text-xs text-[var(--sortd-text-muted)]">Unpurchased items</span></div>
@@ -790,117 +830,10 @@ export default function ShoppingView({
                 />
               </div>
 
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  addItem();
-                }}
-                className="mt-5 rounded-2xl border border-slate-200 bg-[var(--sortd-muted)] p-4"
-              >
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-sm font-semibold text-slate-700">
-                    Add an item
-                  </p>
-
-                  <div className="flex rounded-lg bg-slate-200/60 p-1">
-                    <button
-                      type="button"
-                      onClick={() => setNewItemIntent("need")}
-                      className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                        newItemIntent === "need"
-                          ? "bg-[var(--sortd-card)] text-emerald-700 shadow-sm"
-                          : "text-slate-500"
-                      }`}
-                    >
-                      Need
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setNewItemIntent("want")}
-                      className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                        newItemIntent === "want"
-                          ? "bg-[var(--sortd-card)] text-purple-700 shadow-sm"
-                          : "text-slate-500"
-                      }`}
-                    >
-                      Want
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <input
-                    value={newItemTitle}
-                    onChange={(event) => setNewItemTitle(event.target.value)}
-                    placeholder={
-                      newItemIntent === "need"
-                        ? "What do you need?"
-                        : "What do you want?"
-                    }
-                    className="min-w-0 rounded-xl border border-slate-200 bg-[var(--sortd-card)] px-3 py-2.5 sm:col-span-2"
-                  />
-
-                  <input
-                    value={newItemQuantity}
-                    onChange={(event) => setNewItemQuantity(event.target.value)}
-                    placeholder="Quantity"
-                    className="min-w-0 rounded-xl border border-slate-200 bg-[var(--sortd-card)] px-3 py-2.5"
-                  />
-
-                  <input
-                    value={newItemShop}
-                    onChange={(event) => setNewItemShop(event.target.value)}
-                    list="known-shopping-shops"
-                    placeholder="Shop"
-                    className="min-w-0 rounded-xl border border-slate-200 bg-[var(--sortd-card)] px-3 py-2.5"
-                  />
-
-                  <select
-                    value={newItemCategory}
-                    onChange={(event) =>
-                      setNewItemCategory(event.target.value as ShoppingCategory)
-                    }
-                    className="min-w-0 rounded-xl border border-slate-200 bg-[var(--sortd-card)] px-3 py-2.5"
-                  >
-                    {categories.map((category) => (
-                      <option key={category.value} value={category.value}>
-                        {category.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <label className="flex min-w-0 flex-col gap-1 text-xs text-slate-600 sm:col-span-2">
-                    Planned purchase date (optional)
-                    <input type="date" value={newItemPlannedDate}
-                      onChange={(event) => setNewItemPlannedDate(event.target.value)}
-                      className="min-h-11 rounded-xl border border-slate-200 bg-[var(--sortd-card)] px-3 text-sm" />
-                  </label>
-                  <div className="flex min-w-0">
-                    <div className="flex min-w-0 flex-1 items-center rounded-l-xl border border-r-0 border-slate-200 bg-[var(--sortd-card)] px-3">
-                      <span className="text-slate-400">£</span>
-
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={newItemEstimatedCost}
-                        onChange={(event) =>
-                          setNewItemEstimatedCost(event.target.value)
-                        }
-                        placeholder="0.00"
-                        className="min-w-0 w-full bg-transparent px-1 py-2.5 outline-none"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="shrink-0 rounded-r-xl bg-[var(--sortd-navy)] px-5 font-medium text-white"
-                    >
-                      Add
-                    </button>
-                  </div>
-                </div>
+              <form onSubmit={event => { event.preventDefault(); addItem(); }} className="mt-4 flex flex-wrap items-center gap-2">
+                <input ref={quickAddRef} aria-label="New shopping item" value={newItemTitle} onChange={event => setNewItemTitle(event.target.value)} placeholder="What do you want to buy?" className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] px-3 text-sm" />
+                <select aria-label="Need or want" value={intentFilter === "all" ? newItemIntent : intentFilter} onChange={event => { setNewItemIntent(event.target.value as ShoppingIntent); setIntentFilter("all"); }} className="min-h-11 rounded-xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] px-2 text-sm"><option value="need">Need</option><option value="want">Want</option></select>
+                <button type="submit" disabled={!newItemTitle.trim()} className="min-h-11 rounded-xl bg-[var(--sortd-navy)] px-4 text-sm font-semibold text-white disabled:opacity-40">+ Add</button>
               </form>
             </>
           )}
@@ -934,14 +867,13 @@ export default function ShoppingView({
               </span>
             </div>
 
-            <div className="space-y-3">
-              {filteredItems.length > 0 ? (
-                filteredItems.map(renderItem)
-              ) : (
-                <p className="rounded-2xl bg-[var(--sortd-muted)] px-4 py-8 text-center text-sm text-slate-500">
-                  No items match these filters.
-                </p>
-              )}
+            <div className="mb-3 flex justify-end gap-1" aria-label="Item layout">
+              {(["grid", "list"] as const).map(layout => <button key={layout} type="button" aria-pressed={itemLayout === layout} onClick={() => setItemLayout(layout)} className={`rounded-lg px-3 py-1.5 text-xs font-medium ${itemLayout === layout ? "bg-[var(--sortd-navy)] text-white" : "bg-[var(--sortd-muted)]"}`}>{layout === "grid" ? "Grid" : "List"}</button>)}
+            </div>
+            <div className={itemLayout === "grid" ? "grid grid-cols-2 items-start gap-3 sm:grid-cols-3 xl:grid-cols-4" : "space-y-3"}>
+              {filteredItems.map(itemLayout === "grid" ? renderGridItem : renderItem)}
+              {activeList && itemLayout === "grid" && <button type="button" onClick={() => { quickAddRef.current?.scrollIntoView({block:"center"}); quickAddRef.current?.focus(); }} className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--sortd-border)] text-sm text-[var(--sortd-text-muted)]"><span className="text-2xl">+</span>Add item</button>}
+              {!filteredItems.length && !activeList && <p className="col-span-full rounded-xl bg-[var(--sortd-muted)] p-4 text-sm">Choose a shopping list to add items.</p>}
             </div>
           </section>
         </>
@@ -1053,9 +985,12 @@ export default function ShoppingView({
         );
       })()}
 
-      {selectedItem && (
+      {selectedItem && !coverTarget && (
         <ShoppingItemModal
           item={selectedItem}
+          photoPreview={selectedItem.cover ? <ShoppingCover cover={selectedItem.cover}/> : undefined}
+          onChoosePhoto={() => setCoverTarget({listId:selectedItem.listId,itemId:selectedItem.id})}
+          onRemovePhoto={() => updateItem(selectedItem.listId, selectedItem.id, {cover:undefined})}
           shoppingLists={shoppingLists}
           categories={categories}
           onChange={(updates) =>
@@ -1075,6 +1010,17 @@ export default function ShoppingView({
           }}
         />
       )}
+      {coverTarget && coverList && <CoverPicker
+        itemId={coverTarget.itemId ?? coverTarget.listId}
+        itemType={coverTarget.itemId ? "shopping-item" : "shopping-list"}
+        current={currentCover}
+        onSelect={cover => {
+          if (coverTarget.itemId) updateItem(coverTarget.listId, coverTarget.itemId, {cover});
+          else updateList({...coverList, cover});
+          setCoverTarget(null);
+        }}
+        onClose={() => setCoverTarget(null)}
+      />}
       <ConfirmDialog
   open={Boolean(
     shoppingListToDeleteId,

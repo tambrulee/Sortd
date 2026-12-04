@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import {
   ShoppingCategory,
@@ -23,6 +23,9 @@ type ShoppingItemWithList = ShoppingItem & {
 
 type ShoppingItemModalProps = {
   item: ShoppingItemWithList;
+  photoPreview?: ReactNode;
+  onChoosePhoto?: () => void;
+  onRemovePhoto?: () => void;
 
   shoppingLists: ShoppingList[];
 
@@ -39,6 +42,9 @@ type ShoppingItemModalProps = {
 
 export default function ShoppingItemModal({
   item,
+  photoPreview,
+  onChoosePhoto,
+  onRemovePhoto,
   shoppingLists,
   categories,
   onChange,
@@ -116,6 +122,13 @@ export default function ShoppingItemModal({
         </div>
 
         <div className="mt-6 space-y-5">
+          {onChoosePhoto && <div className="space-y-2">
+            {photoPreview && <div className="relative h-48 overflow-hidden rounded-2xl bg-[var(--sortd-muted)]">{photoPreview}</div>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={onChoosePhoto} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium">{photoPreview ? "Change photo" : "+ Add photo"}</button>
+              {photoPreview && <button type="button" onClick={onRemovePhoto} className="rounded-xl px-3 py-2 text-sm text-red-600">Remove photo</button>}
+            </div>
+          </div>}
           <label className={labelClassName}>
             Item
             <input

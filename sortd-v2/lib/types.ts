@@ -291,6 +291,7 @@ export type ShoppingCategory =
   | "other";
 
 export type ShoppingItem = {
+  cover?: ProjectCover;
   id: string;
   title: string;
   quantity?: string;
@@ -305,6 +306,7 @@ export type ShoppingItem = {
 };
 
 export type ShoppingList = {
+  cover?: ProjectCover;
   id: string;
   name: string;
   items: ShoppingItem[];
