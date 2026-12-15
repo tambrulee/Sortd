@@ -9,6 +9,11 @@ import { FOOD_AISLES } from "@/lib/foodAisles";
 import MealDetailsModal from "@/components/food_shopping/MealDetailsModal";
 import ConfirmDialog from "@/components/prompts/ConfirmDialog";
 
+type CategorisedMeal = Meal & { mealTypes?: MealType[] };
+function categories(meal: CategorisedMeal): MealType[] {
+  return meal.mealTypes?.length ? meal.mealTypes : [meal.mealType ?? "dinner"];
+}
+
 type FoodViewProps = {
   foodData: FoodData;
 
@@ -86,7 +91,19 @@ export default function FoodView({
   const [newMealName, setNewMealName] = useState("");
   const [quickShoppingItem, setQuickShoppingItem] = useState("");
 
-  const [newMealType, setNewMealType] = useState<MealType>("dinner");
+  const [newMealTypes, setNewMealTypes] = useState<MealType[]>(["dinner"]);
+  const [libraryView, setLibraryView] = useState<"grid" | "book">("grid");
+  const [mealFilter, setMealFilter] = useState<MealType | "all">("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const filteredMeals = foodData.meals.filter(meal =>
+    (mealFilter === "all" || categories(meal).includes(mealFilter)) &&
+    meal.name.toLowerCase().includes(search.trim().toLowerCase())
+  ).sort((a,b) => a.name.localeCompare(b.name));
+  const pageSize = libraryView === "grid" ? 6 : 8;
+  const pageCount = Math.max(1, Math.ceil(filteredMeals.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const pageMeals = filteredMeals.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
 
   const [selectedMeal, setSelectedMeal] = useState<Meal | null>(null);
 
@@ -109,10 +126,11 @@ export default function FoodView({
 
     if (!name) return;
 
-    const meal: Meal = {
+    const meal: CategorisedMeal = {
       id: crypto.randomUUID(),
       name,
-      mealType: newMealType,
+      mealType: newMealTypes[0],
+      mealTypes: newMealTypes,
       defaultPortions: 2,
       portionsAvailable: 0,
       ingredients: [],
@@ -170,14 +188,14 @@ export default function FoodView({
     }
   }
 
-  function planMeal(date: string, mealId: string) {
+  function planMeal(date: string, mealId: string, mealType: MealType) {
     if (!mealId) return;
 
     const meal = foodData.meals.find((item) => item.id === mealId);
 
     if (!meal) return;
 
-    const mealType = meal.mealType ?? "dinner";
+    if (!categories(meal).includes(mealType)) return;
 
     const existingEntry = foodData.mealPlan.find(
       (entry) =>
@@ -451,7 +469,7 @@ function moveShoppingItem(draggedId: string, targetId: string) {
                       );
 
                       const availableMeals = foodData.meals.filter(
-                        (meal) => (meal.mealType ?? "dinner") === value,
+                        (meal) => categories(meal).includes(value),
                       );
 
                       const plannedMeal = sectionEntry
@@ -495,7 +513,7 @@ function moveShoppingItem(draggedId: string, targetId: string) {
                               disabled={availableMeals.length === 0}
                               defaultValue=""
                               onChange={(event) => {
-                                planMeal(dateKey, event.target.value);
+                                planMeal(dateKey, event.target.value, value);
 
                                 event.target.value = "";
                               }}
@@ -538,20 +556,9 @@ function moveShoppingItem(draggedId: string, targetId: string) {
               className="text-base sm:text-sm min-w-0 flex-1 bg-transparent px-2 py-1 outline-none min-h-11 bg-[var(--sortd-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]"
             />
 
-            <select
-              aria-label="New meal type"
-              value={newMealType}
-              onChange={(event) =>
-                setNewMealType(event.target.value as MealType)
-              }
-              className="rounded-xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] px-3 py-2 text-base sm:text-sm min-h-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]"
-            >
-              <option value="breakfast">Breakfast</option>
-
-              <option value="lunch">Lunch</option>
-
-              <option value="dinner">Dinner</option>
-            </select>
+            <div role="group" aria-label="New meal categories" className="flex flex-wrap gap-1">
+              {mealTypes.map(({value,label}) => <button key={value} type="button" aria-pressed={newMealTypes.includes(value)} onClick={() => setNewMealTypes(old => old.includes(value) ? old.length > 1 ? old.filter(t => t !== value) : old : [...old,value])} className={`min-h-11 rounded-xl border px-3 text-sm ${newMealTypes.includes(value) ? "bg-[var(--sortd-teal-dark)] text-white" : "bg-[var(--sortd-card)]"}`}>{label}</button>)}
+            </div>
 
             <button
               type="button"
@@ -562,43 +569,13 @@ function moveShoppingItem(draggedId: string, targetId: string) {
             </button>
           </div>
 
-          {foodData.meals.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-[var(--sortd-border)] bg-[var(--sortd-card)] p-10 text-center">
-              <p className="font-semibold text-[var(--sortd-text)]">
-                No meals saved yet.
-              </p>
-
-              <p className="mt-1 text-sm text-[var(--sortd-text-muted)]">
-                Add things you genuinely cook, not an aspirational recipe
-                catalogue.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-8">
-              {mealTypes.map(({ value, label }) => {
-                const meals = foodData.meals.filter(
-                  (meal) => (meal.mealType ?? "dinner") === value,
-                );
-
-                return (
-                  <section key={value}>
-                    <div className="mb-3 flex items-center gap-3">
-                      <h2 className="text-lg font-semibold text-[var(--sortd-text)]">
-                        {label}
-                      </h2>
-
-                      <span className="text-sm text-[var(--sortd-text-muted)]">
-                        {meals.length}
-                      </span>
-                    </div>
-
-                    {meals.length === 0 ? (
-                      <div className="rounded-2xl border border-dashed border-[var(--sortd-border)] bg-[var(--sortd-card)] p-5 text-sm text-[var(--sortd-text-muted)]">
-                        No {label.toLowerCase()} meals saved yet.
-                      </div>
-                    ) : (
-                      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                        {meals.map((meal) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <input aria-label="Search meals" placeholder="Search your cookbook…" value={search} onChange={e => {setSearch(e.target.value);setPage(0);}} className="min-h-11 min-w-0 flex-1 rounded-xl border bg-[var(--sortd-card)] px-3" />
+            <div role="group" aria-label="Library layout" className="flex rounded-xl bg-[var(--sortd-muted)] p-1">{(["grid","book"] as const).map(v => <button key={v} type="button" aria-pressed={libraryView === v} onClick={() => {setLibraryView(v);setPage(0);}} className={`min-h-11 rounded-lg px-3 text-sm ${libraryView === v ? "bg-[var(--sortd-card)] shadow-sm" : ""}`}>{v === "grid" ? "Grid" : "Menu book"}</button>)}</div>
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter meals">{([ {value:"all",label:"All meals"}, ...mealTypes] as const).map(({value,label}) => <button key={value} type="button" aria-pressed={mealFilter === value} onClick={() => {setMealFilter(value);setPage(0);}} className={`min-h-11 rounded-full border px-4 text-sm ${mealFilter === value ? "bg-[var(--sortd-teal-dark)] text-white" : ""}`}>{label}</button>)}</div>
+          {filteredMeals.length === 0 ? <p className="rounded-xl border border-dashed p-8 text-center">No matching meals.</p> : libraryView === "grid" ? (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{pageMeals.map(meal => (
                           <article
                             key={meal.id}
                             className="rounded-2xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] p-5 transition hover:border-[var(--sortd-border)]"
@@ -623,6 +600,7 @@ function moveShoppingItem(draggedId: string, targetId: string) {
                               </button>
                             </div>
 
+                            <div className="flex flex-wrap gap-1">{categories(meal).map(t => <span key={t} className="rounded-full bg-[var(--sortd-muted)] px-2 py-1 text-xs capitalize">{t}</span>)}</div>
                             <div className="mt-5 grid grid-cols-2 gap-3">
                               <label className="text-xs text-[var(--sortd-text-muted)]">
                                 Makes
@@ -663,7 +641,7 @@ function moveShoppingItem(draggedId: string, targetId: string) {
                               </label>
                             </div>
 
-                            <div className="mt-4 flex items-center justify-between border-t border-[var(--sortd-border)] pt-4 text-sm">
+                            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--sortd-border)] pt-4 text-sm">
                               <span className="text-[var(--sortd-text-muted)]">
                                 {meal.ingredients.length} ingredients
                               </span>
@@ -686,14 +664,14 @@ function moveShoppingItem(draggedId: string, targetId: string) {
                               </button>
                             </div>
                           </article>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
+            ))}</div>
+          ) : (
+            <div className="rounded-2xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] p-4 sm:p-8">
+              <header className="mb-8 border-b pb-5 text-center"><p className="text-xs uppercase tracking-[0.3em]">The personal cookbook</p><h2 className="mt-2 font-serif text-4xl">On the menu</h2></header>
+              <div className="grid gap-8 md:grid-cols-2">{mealTypes.filter(t => mealFilter === "all" || mealFilter === t.value).map(({value,label}) => { const meals = pageMeals.filter(meal => categories(meal).includes(value)); return meals.length ? <section key={value} className="min-w-0"><h3 className="mb-3 border-b pb-2 font-serif text-2xl">{label}</h3>{meals.map(meal => <article key={meal.id} className="flex gap-3 border-b border-[var(--sortd-border)] py-4"><button type="button" onClick={() => setSelectedMeal(meal)} className="h-16 w-16 shrink-0 overflow-hidden rounded-lg"><CoverDisplay className="h-full w-full" cover={meal.cover} alt={meal.name}/></button><div className="min-w-0 flex-1"><button type="button" onClick={() => setSelectedMeal(meal)} className="break-words text-left font-serif text-lg font-semibold">{meal.name}</button><p className="text-xs text-[var(--sortd-text-muted)]">Serves {meal.defaultPortions} · {meal.portionsAvailable} ready{meal.estimatedPrice != null ? ` · £${meal.estimatedPrice.toFixed(2)}` : ""}</p><button type="button" disabled={!meal.ingredients.length} onClick={() => buyIngredients(meal)} className="min-h-11 text-sm text-[var(--sortd-teal-dark)] disabled:opacity-40">Buy ingredients</button></div><button type="button" aria-label={`Delete ${meal.name}`} onClick={() => setMealToDeleteId(meal.id)} className="h-11 w-11 shrink-0">×</button></article>)}</section> : null; })}</div>
             </div>
           )}
+          {filteredMeals.length > 0 && <nav aria-label="Meal pages" className="flex flex-wrap items-center justify-between gap-2"><button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="min-h-11 rounded-xl border px-3 disabled:opacity-40">← Previous</button><span aria-live="polite" className="text-sm">Page {currentPage + 1} of {pageCount} · {filteredMeals.length} meals</span><button type="button" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)} className="min-h-11 rounded-xl border px-3 disabled:opacity-40">Next →</button></nav>}
         </section>
       ) : (
         <section className="space-y-4 min-h-11 min-w-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]">
@@ -709,7 +687,7 @@ function moveShoppingItem(draggedId: string, targetId: string) {
             </div>
 
             {shoppingList.length > 0 && (
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <span className="text-sm text-[var(--sortd-text-muted)]">
                   {shoppingList.filter((item) => !item.purchased).length} left · £{shoppingList.filter(item => !item.purchased).reduce((sum,item) => sum+(item.estimatedPrice ?? 0),0).toFixed(2)} estimated
                 </span>
@@ -794,7 +772,7 @@ function moveShoppingItem(draggedId: string, targetId: string) {
                   onDragEnd={() => {
                     setDraggedShoppingItemId(null);
                   }}
-                  className={`flex items-center gap-3 rounded-xl border px-4 py-3 transition ${
+                  className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-3 transition lg:flex-nowrap ${
                     shoppingSort === "manual"
                       ? "cursor-grab active:cursor-grabbing"
                       : ""
@@ -837,7 +815,7 @@ function moveShoppingItem(draggedId: string, targetId: string) {
                     }}
                   />
 
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 basis-[65%] break-words lg:basis-auto">
                     <p
                       className={`font-medium ${
                         item.purchased
@@ -854,8 +832,8 @@ function moveShoppingItem(draggedId: string, targetId: string) {
                     )}
                   </div>
 
-                  <input aria-label={`Price of ${item.title} in pounds`} type="number" min="0" step="0.01" placeholder="£" value={item.estimatedPrice ?? ""} onChange={e => onChangeFoodData({...foodData,shoppingList:shoppingList.map(i => i.id === item.id ? {...i,estimatedPrice:e.target.value === "" ? undefined : Math.max(0,Number(e.target.value))} : i)})} className="w-20 min-w-0 rounded-lg border bg-white p-2 text-sm" />
-                  <select aria-label={`Aisle for ${item.title}`} value={item.aisle ?? "Other"} onChange={e => onChangeFoodData({...foodData,shoppingList:shoppingList.map(i => i.id === item.id ? {...i,aisle:e.target.value as FoodAisle} : i)})} className="max-w-28 min-w-0 rounded-lg border bg-white p-2 text-xs">{FOOD_AISLES.map(a => <option key={a}>{a}</option>)}</select>
+                  <input aria-label={`Price of ${item.title} in pounds`} type="number" min="0" step="0.01" placeholder="£" value={item.estimatedPrice ?? ""} onChange={e => onChangeFoodData({...foodData,shoppingList:shoppingList.map(i => i.id === item.id ? {...i,estimatedPrice:e.target.value === "" ? undefined : Math.max(0,Number(e.target.value))} : i)})} className="min-h-11 w-20 min-w-0 rounded-lg border bg-[var(--sortd-card)] p-2 text-base" />
+                  <select aria-label={`Aisle for ${item.title}`} value={item.aisle ?? "Other"} onChange={e => onChangeFoodData({...foodData,shoppingList:shoppingList.map(i => i.id === item.id ? {...i,aisle:e.target.value as FoodAisle} : i)})} className="min-h-11 min-w-0 flex-1 rounded-lg border bg-[var(--sortd-card)] p-2 text-base lg:max-w-36">{FOOD_AISLES.map(a => <option key={a}>{a}</option>)}</select>
                   {shoppingSort === "manual" && <div className="flex shrink-0">
                     <button type="button" aria-label={`Move ${item.title} earlier`} disabled={shoppingList[0]?.id === item.id} onClick={() => moveShoppingItem(item.id, shoppingList[shoppingList.findIndex((entry) => entry.id === item.id) - 1].id)} className="min-h-11 min-w-11 min-w-11 text-[var(--sortd-text-muted)] disabled:opacity-30">↑</button>
                     <button type="button" aria-label={`Move ${item.title} later`} disabled={shoppingList[shoppingList.length - 1]?.id === item.id} onClick={() => moveShoppingItem(item.id, shoppingList[shoppingList.findIndex((entry) => entry.id === item.id) + 1].id)} className="min-h-11 min-w-11 min-w-11 text-[var(--sortd-text-muted)] disabled:opacity-30">↓</button>

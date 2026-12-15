@@ -10,6 +10,11 @@ import { createPortal } from "react-dom";
 
 import { Meal, MealIngredient, MealType, FoodAisle } from "@/lib/types";
 
+type CategorisedMeal = Meal & { mealTypes?: MealType[] };
+function categories(meal: CategorisedMeal): MealType[] {
+  return meal.mealTypes?.length ? meal.mealTypes : [meal.mealType ?? "dinner"];
+}
+
 type MealDetailsModalProps = {
   meal: Meal;
   onClose: () => void;
@@ -44,7 +49,7 @@ export default function MealDetailsModal({
     return () => { document.body.style.overflow = previousOverflow; document.removeEventListener("keydown", handleKey); previousFocus?.focus(); };
   }, []);
 
-  const [draft, setDraft] = useState<Meal>(meal);
+  const [draft, setDraft] = useState<CategorisedMeal>(meal);
 
   const [ingredientName, setIngredientName] = useState("");
 
@@ -53,7 +58,7 @@ export default function MealDetailsModal({
   const [ingredientPrice, setIngredientPrice] = useState("");
   const [coverOpen, setCoverOpen] = useState(false);
 
-  function updateDraft(updates: Partial<Meal>) {
+  function updateDraft(updates: Partial<CategorisedMeal>) {
     setDraft((current) => ({
       ...current,
       ...updates,
@@ -134,24 +139,7 @@ export default function MealDetailsModal({
             />
           </label>
 
-          <label className="block text-sm text-[var(--sortd-text-muted)]">
-            Meal type
-            <select
-              value={draft.mealType ?? "dinner"}
-              onChange={(event) =>
-                updateDraft({
-                  mealType: event.target.value as MealType,
-                })
-              }
-              className="text-base sm:text-sm mt-1 w-full rounded-xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] px-3 py-2 text-[var(--sortd-text)] min-h-11 bg-[var(--sortd-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]"
-            >
-              <option value="breakfast">Breakfast</option>
-
-              <option value="lunch">Lunch</option>
-
-              <option value="dinner">Dinner</option>
-            </select>
-          </label>
+          <fieldset><legend className="mb-2 text-sm text-[var(--sortd-text-muted)]">Meal categories (select all that apply)</legend><div className="flex flex-wrap gap-2">{(["breakfast","lunch","dinner"] as MealType[]).map(type => <button key={type} type="button" aria-pressed={categories(draft).includes(type)} onClick={() => { const old = categories(draft); const next = old.includes(type) ? old.length > 1 ? old.filter(t => t !== type) : old : [...old,type]; updateDraft({mealTypes:next,mealType:next[0]}); }} className={`min-h-11 rounded-xl border px-4 capitalize ${categories(draft).includes(type) ? "bg-[var(--sortd-teal-dark)] text-white" : ""}`}>{type}</button>)}</div></fieldset>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm text-[var(--sortd-text-muted)]">
@@ -234,13 +222,13 @@ export default function MealDetailsModal({
               </span>
             </div>
 
-            <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,0.6fr)] gap-2 sm:flex">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               <input
                 value={ingredientName}
                 onChange={(event) => setIngredientName(event.target.value)}
                 aria-label="Ingredient name"
-                placeholder="Ingredient"
-                className="text-base sm:text-sm min-w-0 flex-1 rounded-xl border border-[var(--sortd-border)] px-3 py-2 min-h-11 bg-[var(--sortd-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]"
+                placeholder="Ingredient name (e.g. chopped tomatoes)"
+                className="text-base sm:text-sm col-span-full w-full min-w-0 rounded-xl border border-[var(--sortd-border)] px-3 py-2 min-h-11 bg-[var(--sortd-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]"
               />
 
               <input
@@ -248,15 +236,15 @@ export default function MealDetailsModal({
                 onChange={(event) => setIngredientQuantity(event.target.value)}
                 aria-label="Ingredient quantity"
                 placeholder="e.g. 400g"
-                className="text-base sm:text-sm min-w-0 w-full sm:w-32 rounded-xl border border-[var(--sortd-border)] px-3 py-2 min-h-11 bg-[var(--sortd-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]"
+                className="text-base sm:text-sm min-w-0 w-full rounded-xl border border-[var(--sortd-border)] px-3 py-2 min-h-11 bg-[var(--sortd-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]"
               />
 
-              <select aria-label="Ingredient aisle" value={ingredientAisle} onChange={e => setIngredientAisle(e.target.value as FoodAisle)} className="min-h-11 rounded-xl border bg-[var(--sortd-card)] px-2 text-sm">{FOOD_AISLES.map(aisle => <option key={aisle}>{aisle}</option>)}</select>
+              <select aria-label="Ingredient aisle" value={ingredientAisle} onChange={e => setIngredientAisle(e.target.value as FoodAisle)} className="min-h-11 w-full min-w-0 rounded-xl border bg-[var(--sortd-card)] px-2 text-base">{FOOD_AISLES.map(aisle => <option key={aisle}>{aisle}</option>)}</select>
               <input aria-label="Ingredient estimated price in pounds" type="number" min="0" step="0.01" placeholder="Price £" value={ingredientPrice} onChange={e => setIngredientPrice(e.target.value)} className="min-h-11 min-w-0 rounded-xl border bg-[var(--sortd-card)] px-3 text-sm" />
               <button
                 type="button"
                 onClick={addIngredient}
-                className="col-span-2 rounded-xl bg-[var(--sortd-navy)] px-4 py-2 text-sm font-semibold text-white min-h-11 min-w-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]"
+                className="col-span-full rounded-xl bg-[var(--sortd-navy)] px-4 py-2 text-sm font-semibold text-white min-h-11 min-w-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]"
               >
                 Add
               </button>
