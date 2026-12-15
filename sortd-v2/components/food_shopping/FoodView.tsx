@@ -9,7 +9,7 @@ import { FOOD_AISLES } from "@/lib/foodAisles";
 import MealDetailsModal from "@/components/food_shopping/MealDetailsModal";
 import ConfirmDialog from "@/components/prompts/ConfirmDialog";
 
-type CategorisedMeal = Meal & { mealTypes?: MealType[] };
+type CategorisedMeal = Meal & { mealTypes?: MealType[]; favourite?: boolean; easyToMake?: boolean };
 function categories(meal: CategorisedMeal): MealType[] {
   return meal.mealTypes?.length ? meal.mealTypes : [meal.mealType ?? "dinner"];
 }
@@ -94,13 +94,15 @@ export default function FoodView({
   const [newMealTypes, setNewMealTypes] = useState<MealType[]>(["dinner"]);
   const [libraryView, setLibraryView] = useState<"grid" | "book">("grid");
   const [mealFilter, setMealFilter] = useState<MealType | "all">("all");
+  const [quickFilter, setQuickFilter] = useState<"all" | "favourite" | "easy">("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
-  const filteredMeals = foodData.meals.filter(meal =>
+  const filteredMeals = foodData.meals.filter((meal: CategorisedMeal) =>
+    (quickFilter === "all" || (quickFilter === "favourite" ? meal.favourite : meal.easyToMake)) &&
     (mealFilter === "all" || categories(meal).includes(mealFilter)) &&
     meal.name.toLowerCase().includes(search.trim().toLowerCase())
-  ).sort((a,b) => a.name.localeCompare(b.name));
-  const pageSize = libraryView === "grid" ? 6 : 8;
+  ).sort((a: CategorisedMeal,b: CategorisedMeal) => Number(!!b.favourite) - Number(!!a.favourite) || a.name.localeCompare(b.name));
+  const pageSize = 6;
   const pageCount = Math.max(1, Math.ceil(filteredMeals.length / pageSize));
   const currentPage = Math.min(page, pageCount - 1);
   const pageMeals = filteredMeals.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
@@ -146,7 +148,7 @@ export default function FoodView({
     setNewMealName("");
   }
 
-  function updateMeal(mealId: string, updates: Partial<Meal>) {
+  function updateMeal(mealId: string, updates: Partial<CategorisedMeal>) {
     onChangeFoodData({
       ...foodData,
 
@@ -159,6 +161,13 @@ export default function FoodView({
           : meal,
       ),
     });
+  }
+
+  function mealFlags(meal: CategorisedMeal) {
+    return <div className="flex flex-wrap items-center gap-2">
+      <button type="button" aria-label={`${meal.favourite ? "Unfavourite" : "Favourite"} ${meal.name}`} aria-pressed={!!meal.favourite} onClick={() => updateMeal(meal.id, {favourite: !meal.favourite})} className={`min-h-11 min-w-11 rounded-xl border text-xl ${meal.favourite ? "text-red-500" : "text-[var(--sortd-text-muted)]"}`}>{meal.favourite ? "♥" : "♡"}</button>
+      <button type="button" aria-pressed={!!meal.easyToMake} onClick={() => updateMeal(meal.id, {easyToMake: !meal.easyToMake})} className={`min-h-11 rounded-xl border px-3 text-xs ${meal.easyToMake ? "bg-[var(--sortd-teal-dark)] text-white" : "text-[var(--sortd-text-muted)]"}`}>{meal.easyToMake ? "✓ Easy to make" : "Easy to make"}</button>
+    </div>;
   }
 
   function deleteMeal(
@@ -574,6 +583,7 @@ function moveShoppingItem(draggedId: string, targetId: string) {
             <div role="group" aria-label="Library layout" className="flex rounded-xl bg-[var(--sortd-muted)] p-1">{(["grid","book"] as const).map(v => <button key={v} type="button" aria-pressed={libraryView === v} onClick={() => {setLibraryView(v);setPage(0);}} className={`min-h-11 rounded-lg px-3 text-sm ${libraryView === v ? "bg-[var(--sortd-card)] shadow-sm" : ""}`}>{v === "grid" ? "Grid" : "Menu book"}</button>)}</div>
           </div>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Filter meals">{([ {value:"all",label:"All meals"}, ...mealTypes] as const).map(({value,label}) => <button key={value} type="button" aria-pressed={mealFilter === value} onClick={() => {setMealFilter(value);setPage(0);}} className={`min-h-11 rounded-full border px-4 text-sm ${mealFilter === value ? "bg-[var(--sortd-teal-dark)] text-white" : ""}`}>{label}</button>)}</div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Meal preferences">{([{value:"all",label:"All dishes"},{value:"favourite",label:"♥ Favourites"},{value:"easy",label:"Easy to make"}] as const).map(({value,label}) => <button key={value} type="button" aria-pressed={quickFilter === value} onClick={() => {setQuickFilter(value);setPage(0);}} className={`min-h-11 rounded-full border px-4 text-sm ${quickFilter === value ? "bg-[var(--sortd-teal-dark)] text-white" : ""}`}>{label}</button>)}</div>
           {filteredMeals.length === 0 ? <p className="rounded-xl border border-dashed p-8 text-center">No matching meals.</p> : libraryView === "grid" ? (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{pageMeals.map(meal => (
                           <article
@@ -601,6 +611,7 @@ function moveShoppingItem(draggedId: string, targetId: string) {
                             </div>
 
                             <div className="flex flex-wrap gap-1">{categories(meal).map(t => <span key={t} className="rounded-full bg-[var(--sortd-muted)] px-2 py-1 text-xs capitalize">{t}</span>)}</div>
+                            <div className="mt-3">{mealFlags(meal)}</div>
                             <div className="mt-5 grid grid-cols-2 gap-3">
                               <label className="text-xs text-[var(--sortd-text-muted)]">
                                 Makes
@@ -668,10 +679,10 @@ function moveShoppingItem(draggedId: string, targetId: string) {
           ) : (
             <div className="rounded-2xl border border-[var(--sortd-border)] bg-[var(--sortd-card)] p-4 sm:p-8">
               <header className="mb-8 border-b pb-5 text-center"><p className="text-xs uppercase tracking-[0.3em]">The personal cookbook</p><h2 className="mt-2 font-serif text-4xl">On the menu</h2></header>
-              <div className="grid gap-8 md:grid-cols-2">{mealTypes.filter(t => mealFilter === "all" || mealFilter === t.value).map(({value,label}) => { const meals = pageMeals.filter(meal => categories(meal).includes(value)); return meals.length ? <section key={value} className="min-w-0"><h3 className="mb-3 border-b pb-2 font-serif text-2xl">{label}</h3>{meals.map(meal => <article key={meal.id} className="flex gap-3 border-b border-[var(--sortd-border)] py-4"><button type="button" onClick={() => setSelectedMeal(meal)} className="h-16 w-16 shrink-0 overflow-hidden rounded-lg"><CoverDisplay className="h-full w-full" cover={meal.cover} alt={meal.name}/></button><div className="min-w-0 flex-1"><button type="button" onClick={() => setSelectedMeal(meal)} className="break-words text-left font-serif text-lg font-semibold">{meal.name}</button><p className="text-xs text-[var(--sortd-text-muted)]">Serves {meal.defaultPortions} · {meal.portionsAvailable} ready{meal.estimatedPrice != null ? ` · £${meal.estimatedPrice.toFixed(2)}` : ""}</p><button type="button" disabled={!meal.ingredients.length} onClick={() => buyIngredients(meal)} className="min-h-11 text-sm text-[var(--sortd-teal-dark)] disabled:opacity-40">Buy ingredients</button></div><button type="button" aria-label={`Delete ${meal.name}`} onClick={() => setMealToDeleteId(meal.id)} className="h-11 w-11 shrink-0">×</button></article>)}</section> : null; })}</div>
+              <div className="grid gap-8">{mealTypes.filter(t => mealFilter === "all" || mealFilter === t.value).map(({value,label}) => { const meals = filteredMeals.filter(meal => categories(meal).includes(value)); return <section key={value} className="min-w-0"><h3 className="mb-3 border-b pb-2 font-serif text-2xl">{label}</h3>{!meals.length && <p className="py-3 text-sm text-[var(--sortd-text-muted)]">No matching dishes.</p>}{meals.map(meal => <article key={meal.id} className="flex gap-3 border-b border-[var(--sortd-border)] py-4"><button type="button" onClick={() => setSelectedMeal(meal)} className="h-16 w-16 shrink-0 overflow-hidden rounded-lg"><CoverDisplay className="h-full w-full" cover={meal.cover} alt={meal.name}/></button><div className="min-w-0 flex-1"><button type="button" onClick={() => setSelectedMeal(meal)} className="break-words text-left font-serif text-lg font-semibold">{meal.name}</button><p className="text-xs text-[var(--sortd-text-muted)]">Serves {meal.defaultPortions} · {meal.portionsAvailable} ready{meal.estimatedPrice != null ? ` · £${meal.estimatedPrice.toFixed(2)}` : ""}</p><button type="button" disabled={!meal.ingredients.length} onClick={() => buyIngredients(meal)} className="min-h-11 text-sm text-[var(--sortd-teal-dark)] disabled:opacity-40">Buy ingredients</button>{mealFlags(meal)}</div><button type="button" aria-label={`Delete ${meal.name}`} onClick={() => setMealToDeleteId(meal.id)} className="h-11 w-11 shrink-0">×</button></article>)}</section>; })}</div>
             </div>
           )}
-          {filteredMeals.length > 0 && <nav aria-label="Meal pages" className="flex flex-wrap items-center justify-between gap-2"><button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="min-h-11 rounded-xl border px-3 disabled:opacity-40">← Previous</button><span aria-live="polite" className="text-sm">Page {currentPage + 1} of {pageCount} · {filteredMeals.length} meals</span><button type="button" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)} className="min-h-11 rounded-xl border px-3 disabled:opacity-40">Next →</button></nav>}
+          {libraryView === "grid" && filteredMeals.length > 0 && <nav aria-label="Meal pages" className="flex flex-wrap items-center justify-between gap-2"><button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="min-h-11 rounded-xl border px-3 disabled:opacity-40">← Previous</button><span aria-live="polite" className="text-sm">Page {currentPage + 1} of {pageCount} · {filteredMeals.length} meals</span><button type="button" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)} className="min-h-11 rounded-xl border px-3 disabled:opacity-40">Next →</button></nav>}
         </section>
       ) : (
         <section className="space-y-4 min-h-11 min-w-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sortd-teal-dark)]">

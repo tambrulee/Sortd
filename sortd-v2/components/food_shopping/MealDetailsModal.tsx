@@ -10,7 +10,7 @@ import { createPortal } from "react-dom";
 
 import { Meal, MealIngredient, MealType, FoodAisle } from "@/lib/types";
 
-type CategorisedMeal = Meal & { mealTypes?: MealType[] };
+type CategorisedMeal = Meal & { mealTypes?: MealType[]; favourite?: boolean; easyToMake?: boolean };
 function categories(meal: CategorisedMeal): MealType[] {
   return meal.mealTypes?.length ? meal.mealTypes : [meal.mealType ?? "dinner"];
 }
@@ -141,6 +141,7 @@ export default function MealDetailsModal({
 
           <fieldset><legend className="mb-2 text-sm text-[var(--sortd-text-muted)]">Meal categories (select all that apply)</legend><div className="flex flex-wrap gap-2">{(["breakfast","lunch","dinner"] as MealType[]).map(type => <button key={type} type="button" aria-pressed={categories(draft).includes(type)} onClick={() => { const old = categories(draft); const next = old.includes(type) ? old.length > 1 ? old.filter(t => t !== type) : old : [...old,type]; updateDraft({mealTypes:next,mealType:next[0]}); }} className={`min-h-11 rounded-xl border px-4 capitalize ${categories(draft).includes(type) ? "bg-[var(--sortd-teal-dark)] text-white" : ""}`}>{type}</button>)}</div></fieldset>
 
+          <fieldset className="flex flex-wrap gap-4"><legend className="mb-2 text-sm font-medium">Meal preferences</legend><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!draft.favourite} onChange={e => updateDraft({favourite:e.target.checked})} className="h-5 w-5 accent-[var(--sortd-teal-dark)]"/> Favourite</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!draft.easyToMake} onChange={e => updateDraft({easyToMake:e.target.checked})} className="h-5 w-5 accent-[var(--sortd-teal-dark)]"/> Easy to make</label></fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm text-[var(--sortd-text-muted)]">
               Makes
